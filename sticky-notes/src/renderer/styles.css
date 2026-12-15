@@ -149,8 +149,10 @@ body {
   color: var(--muted);
 }
 
-.editor ul {
-  padding-left: 22px;
+.editor ul,
+.editor ol {
+  padding-left: 24px;
+  list-style-position: outside;
 }
 
 /* Format toolbar */

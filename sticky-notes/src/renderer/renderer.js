@@ -10,6 +10,37 @@ const COLOR_HEX = {
   charcoal: '#3a3a3a'
 };
 
+const SAFE_TAGS = new Set([
+  'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL',
+  'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'SPAN',
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H6'
+]);
+const LAYOUT_DECL = /^\s*(margin|padding|text-indent|mso-|tab-stops|list-style|font-family|font-size|color|background|line-height|text-align|white-space)/i;
+
+function normalizeEditorHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const root = doc.body;
+  root.querySelectorAll('script, style, meta, link, title, iframe, object, embed, img, svg, math')
+    .forEach((el) => el.remove());
+  Array.from(root.querySelectorAll('*')).reverse().forEach((el) => {
+    if (!SAFE_TAGS.has(el.tagName)) {
+      const parent = el.parentNode;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      parent.removeChild(el);
+      return;
+    }
+    const style = el.getAttribute('style');
+    if (style) {
+      const kept = style.split(';').map((d) => d.trim()).filter((d) => d && !LAYOUT_DECL.test(d));
+      if (kept.length) el.setAttribute('style', kept.join('; '));
+      else el.removeAttribute('style');
+    }
+    ['class', 'id', 'align', 'dir', 'lang', 'width', 'height', 'border', 'cellpadding', 'cellspacing']
+      .forEach((attr) => el.removeAttribute(attr));
+  });
+  return root.innerHTML;
+}
+
 const editor = document.getElementById('editor');
 const titlebar = document.getElementById('titlebar');
 const addBtn = document.getElementById('addBtn');
@@ -41,7 +72,10 @@ function scheduleSave() {
 async function init() {
   const note = await window.notesAPI.get(noteId);
   if (note) {
-    editor.innerHTML = note.content || '';
+    const content = note.content || '';
+    const cleaned = normalizeEditorHtml(content);
+    editor.innerHTML = cleaned;
+    if (cleaned !== content) window.notesAPI.save(noteId, { content: cleaned });
     applyTheme(note.color || 'yellow');
   }
 
@@ -66,6 +100,14 @@ async function init() {
 editor.addEventListener('input', scheduleSave);
 editor.addEventListener('blur', () => {
   window.notesAPI.save(noteId, { content: editor.innerHTML });
+});
+
+editor.addEventListener('paste', (e) => {
+  const html = e.clipboardData && e.clipboardData.getData('text/html');
+  if (!html) return;
+  e.preventDefault();
+  document.execCommand('insertHTML', false, normalizeEditorHtml(html));
+  scheduleSave();
 });
 
 // Toolbar formatting
